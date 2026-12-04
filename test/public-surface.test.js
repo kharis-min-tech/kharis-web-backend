@@ -76,3 +76,59 @@ test('CORS refuses every origin when none is configured', async () => {
   assert.ok(!/cors\(config\.corsOrigins\.length \? \{ origin: config\.corsOrigins \} : undefined\)/.test(source));
   assert.ok(source.includes('config.corsOrigins.length ? config.corsOrigins : false'));
 });
+
+test('nothing reachable without a password uses the privileged client', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const publicModules = [
+    '../src/modules/site/site.repository.js',
+    '../src/modules/forms/form.repository.js',
+  ];
+  for (const path of publicModules) {
+    const source = await readFile(new URL(path, import.meta.url), 'utf8');
+    assert.ok(
+      /import \{ supabasePublic/.test(source),
+      `${path} must use the public client`,
+    );
+    assert.ok(
+      !/import \{ supabase \}/.test(source),
+      `${path} must not import the service-role client`,
+    );
+  }
+});
+
+test('the forms ask for nothing back, because anon may not read them', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(
+    new URL('../src/modules/forms/form.repository.js', import.meta.url), 'utf8',
+  );
+  // anon has INSERT but no SELECT on contact_messages, visitors, quiz_results.
+  // Strip comments first: the file explains the rule using the same words.
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/\.insert\([^)]*\)\s*\.select\(/.test(code), 'the insert must not select back');
+  assert.ok(!code.includes(".select('id')"), 'no row id is read back');
+});
+
+test('both legacy and new Supabase key names are accepted', async () => {
+  const load = async (vars) => {
+    for (const [k, v] of Object.entries(vars)) process.env[k] = v;
+    const mod = await import(`../src/config.js?v=${Math.random()}`);
+    for (const k of Object.keys(vars)) delete process.env[k];
+    return mod.config.supabase;
+  };
+
+  const legacy = await load({
+    SUPABASE_SERVICE_ROLE_KEY: 'legacy-secret',
+    SUPABASE_ANON_KEY: 'legacy-public',
+  });
+  assert.equal(legacy.secretKey, 'legacy-secret');
+  assert.equal(legacy.publishableKey, 'legacy-public');
+
+  const modern = await load({
+    SUPABASE_SECRET_KEY: 'sb_secret_new',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_new',
+    SUPABASE_SERVICE_ROLE_KEY: 'legacy-secret',
+    SUPABASE_ANON_KEY: 'legacy-public',
+  });
+  assert.equal(modern.secretKey, 'sb_secret_new', 'the new name wins');
+  assert.equal(modern.publishableKey, 'sb_publishable_new', 'the new name wins');
+});

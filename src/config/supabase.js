@@ -4,11 +4,18 @@ import { config } from '../config.js';
 const { url: SUPABASE_URL, key: SUPABASE_KEY } = config.supabase;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  throw new Error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_ANON_KEY) in .env');
+  throw new Error('Set SUPABASE_URL and a Supabase key (secret and/or publishable) in .env');
 }
 
-// Server-only client. The service role key bypasses Row Level Security, so it
-// must never be shipped to the app; the anon key works if RLS allows public reads.
+/**
+ * The privileged client. The secret (service role) key bypasses Row Level
+ * Security, so it must never be shipped to a browser, and nothing reachable
+ * without a password should use it.
+ *
+ * What still needs it: checking a studio access token, and the Auth admin API
+ * for inviting, resetting and deleting accounts. Those have no equivalent
+ * under the publishable key.
+ */
 export const supabase = createClient(
   SUPABASE_URL,
   SUPABASE_KEY,
@@ -16,13 +23,36 @@ export const supabase = createClient(
 );
 
 /**
+ * The public client, for everything anyone can reach without signing in: the
+ * website reads and the three public forms.
+ *
+ * It resolves to the `anon` role, so Row Level Security is what decides the
+ * answer. That is the whole point - these endpoints used the service role,
+ * which meant a public, unauthenticated request carried a credential that
+ * could read every table in the project, contact_messages and visitors
+ * included. The policies already say what anon may see (active branches,
+ * published testimonies, and nothing at all in the form tables); this lets
+ * them do their job.
+ *
+ * Null when no publishable key is set, so callers can answer 503 rather than
+ * quietly falling back to the privileged client.
+ */
+export const supabasePublic = config.supabase.publishableKey
+  ? createClient(
+    SUPABASE_URL,
+    config.supabase.publishableKey,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  )
+  : null;
+
+/**
  * A client that acts as the signed-in Content Studio user. It uses the public key
  * plus their access token, so Row Level Security decides what they can read and write.
- * Returns null when SUPABASE_ANON_KEY is not set; never falls back to the service role.
+ * Returns null when no publishable key is set; never falls back to the secret key.
  */
 export function supabaseAs(accessToken) {
-  if (!config.supabase.anonKey) return null;
-  return createClient(SUPABASE_URL, config.supabase.anonKey, {
+  if (!config.supabase.publishableKey) return null;
+  return createClient(SUPABASE_URL, config.supabase.publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
   });

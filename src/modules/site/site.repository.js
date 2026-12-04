@@ -1,4 +1,5 @@
-import { supabase } from '../../config/supabase.js';
+import { supabasePublic } from '../../config/supabase.js';
+import { HttpError } from '../../shared/errors/errors.js';
 import { BRANCHES, MEDIA, TESTIMONIES } from '../../shared/utils/table.js';
 
 const MEDIA_FIELDS = 'id, branch_id, owner_id, owner_type, folder, url, sort_order';
@@ -73,9 +74,22 @@ function unwrap({ data, error }) {
   return data;
 }
 
+/**
+ * Every read below is public, so it runs as `anon` and Row Level Security
+ * decides the answer. There is deliberately no fallback to the privileged
+ * client: an unauthenticated request should never carry a credential that can
+ * read contact_messages.
+ */
+function db() {
+  if (!supabasePublic) {
+    throw new HttpError(503, 'Site content needs SUPABASE_PUBLISHABLE_KEY on the API.');
+  }
+  return supabasePublic;
+}
+
 /** Active branches with only their active venues and services. */
 function activeBranches() {
-  return supabase
+  return db()
     .from(BRANCHES)
     .select(`${BRANCH_FIELDS}, venues(${VENUE_FIELDS}), services(${SERVICE_FIELDS})`)
     .eq('is_active', true)
@@ -97,7 +111,7 @@ export const siteRepository = {
 
   async media(ownerTypes) {
     return unwrap(
-      await supabase
+      await db()
         .from(MEDIA)
         .select(MEDIA_FIELDS)
         .in('owner_type', ownerTypes)
@@ -108,7 +122,7 @@ export const siteRepository = {
 
   async testimonies() {
     const rows = unwrap(
-      await supabase
+      await db()
         .from(TESTIMONIES)
         .select(TESTIMONY_FIELDS)
         .or('is_published.is.null,is_published.eq.true')
@@ -125,7 +139,7 @@ export const siteRepository = {
 
   async events() {
     return unwrap(
-      await supabase
+      await db()
         .from('events')
         .select(EVENT_FIELDS)
         .order('start_time', { ascending: true })
@@ -135,7 +149,7 @@ export const siteRepository = {
 
   async documents() {
     const row = unwrap(
-      await supabase
+      await db()
         .from('app_config')
         .select('value')
         .eq('key', 'site_documents')
@@ -147,7 +161,7 @@ export const siteRepository = {
   async contents(workspace) {
     const key = workspace === 'kp2' ? 'site_contents_kp2' : 'site_contents_kharis';
     const row = unwrap(
-      await supabase
+      await db()
         .from('app_config')
         .select('value')
         .eq('key', key)
