@@ -37,7 +37,7 @@ One-time setup:
    `wrangler.jsonc`), build command empty, deploy command `npx wrangler deploy`,
    root directory `/`.
 2. In the Worker's Settings > Variables and Secrets, add `SUPABASE_URL`,
-   `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_ANON_KEY` as type Secret. Deploys keep them.
+   `SUPABASE_SECRET_KEY` and `SUPABASE_PUBLISHABLE_KEY` as type Secret. Deploys keep them.
 3. Check `/health` and `/v1/site/branches` answer.
 4. Point the apps at the Worker: set the `NEXT_PUBLIC_KHARIS_API_URL` repository
    variable in `kharis-website` and redeploy the three apps (the value is baked in at
@@ -57,15 +57,23 @@ and run `npm run dev:worker` (http://localhost:8787).
 |---|---|
 | `PORT` | Defaults to 4000. |
 | `SUPABASE_URL` | Everything. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Site reads, forms, and studio sign-in checks and account management. Server-only. |
-| `SUPABASE_ANON_KEY` | Studio data routes, which run as the signed-in editor so Row Level Security applies. |
+| `SUPABASE_PUBLISHABLE_KEY` | Everything public: site reads, the three forms, and the studio data routes (with the editor's token). Resolves to `anon`, so RLS applies. Falls back to `SUPABASE_ANON_KEY`. |
+| `SUPABASE_SECRET_KEY` | Studio sign-in checks and account management only. Bypasses RLS, so nothing public uses it. Falls back to `SUPABASE_SERVICE_ROLE_KEY`. |
 | `CORS_ORIGINS` | Comma-separated browser origins. Only the studio calls from a browser. |
 | `STUDIO_URL` | Invite and password reset emails link to `{STUDIO_URL}/set-password`. |
 | `SUPABASE_WORKSPACE` | Optional. Limits rows to one `workspace` value. |
 
 The server refuses to start without `SUPABASE_URL` and one of the two keys. Without
-the service role key the studio routes answer 503; without the anon key the studio
-data routes answer 503. They never fall back to the service role.
+the secret key the studio account routes answer 503; without the publishable key the
+site reads, the forms and the studio data routes answer 503. Nothing public ever
+falls back to the secret key.
+
+Supabase is retiring the legacy `anon` and `service_role` keys (removal announced for
+late 2026). Both the new names and the legacy ones are read, and the new name wins
+where both are set, so moving across is a secret change and a redeploy — no code
+change. Create the new keys in the dashboard, set `SUPABASE_PUBLISHABLE_KEY` and
+`SUPABASE_SECRET_KEY`, deploy, check `/health` and `/v1/site/branches`, then
+deactivate the legacy keys.
 
 ## Routes
 

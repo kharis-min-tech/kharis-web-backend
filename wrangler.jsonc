@@ -8,6 +8,15 @@
   "observability": {
     "enabled": true,
   },
+  // Shared counters for the public form endpoints, keyed by caller IP. A Map in
+  // the isolate is not a rate limit; this is. period must be 10 or 60.
+  "ratelimits": [
+    {
+      "name": "FORM_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 },
+    },
+  ],
   // Public settings. SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SUPABASE_ANON_KEY
   // are Worker secrets (`npx wrangler secret put <NAME>`), never set here.
   "vars": {
