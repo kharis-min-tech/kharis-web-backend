@@ -3,6 +3,7 @@ import { createContact, createQuiz, createVisit } from './form.controller.js';
 import { contactSchema, quizSchema, visitorSchema } from './form.schema.js';
 import { honeypotTripped } from './fields.js';
 import { successResponse } from '../../shared/middleware/response.js';
+import { limitForms } from '../../config/rate-limit.js';
 
 const router = Router();
 
@@ -67,7 +68,7 @@ function ignoreBots(req, res, next) {
  *       400:
  *         description: Validation failed
  */
-router.post('/contact', ignoreBots, validate(contactSchema), createContact);
+router.post('/contact', limitForms, ignoreBots, validate(contactSchema), createContact);
 
 /**
  * @swagger
@@ -107,7 +108,7 @@ router.post('/contact', ignoreBots, validate(contactSchema), createContact);
  *       400:
  *         description: Validation failed
  */
-router.post('/visitors', ignoreBots, validate(visitorSchema), createVisit);
+router.post('/visitors', limitForms, ignoreBots, validate(visitorSchema), createVisit);
 
 /**
  * @swagger
@@ -141,6 +142,6 @@ router.post('/visitors', ignoreBots, validate(visitorSchema), createVisit);
  *       400:
  *         description: Validation failed
  */
-router.post('/quiz', ignoreBots, validate(quizSchema), createQuiz);
+router.post('/quiz', limitForms, ignoreBots, validate(quizSchema), createQuiz);
 
 export default router;

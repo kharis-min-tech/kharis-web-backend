@@ -13,9 +13,31 @@ export const app = express();
 export const docsRouter = express.Router();
 app.use('/api-docs', docsRouter);
 app.disable('x-powered-by');
-// Only the studio calls from a browser; the websites call from their servers.
-// Unset allows every origin.
-app.use(cors(config.corsOrigins.length ? { origin: config.corsOrigins } : undefined));
+
+/**
+ * Nothing about this API is meant to be read by a page we did not write, so
+ * the headers say so. No referrer leaves with a request, no browser sniffs a
+ * JSON body into something executable, and nothing frames a response.
+ */
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Cross-Origin-Resource-Policy', 'same-site');
+  next();
+});
+
+/**
+ * Only the studio calls from a browser; the websites call from their servers
+ * and need no CORS at all.
+ *
+ * An empty CORS_ORIGINS used to mean "allow every origin", so losing one
+ * variable silently opened the API to any page on the internet rather than
+ * breaking anything a reader would notice. It now means "allow none": the
+ * studio stops working, which is the failure you want, because somebody
+ * fixes it within the minute.
+ */
+app.use(cors({ origin: config.corsOrigins.length ? config.corsOrigins : false }));
 app.use(express.json({ limit: '100kb' }));
 
 app.use('/health', healthRouter);
