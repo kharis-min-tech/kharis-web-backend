@@ -189,11 +189,15 @@ router.post('/data/:resource/delete', deleteRows);
  *             properties:
  *               where:
  *                 type: object
+ *                 description: |
+ *                   On app_config, `updatedAt` matches the timestamp inside the stored
+ *                   JSON, for a compare-and-set: pass the value you read and the write
+ *                   lands only if nobody has saved since.
  *               patch:
  *                 type: object
  *     responses:
  *       200:
- *         description: Saved
+ *         description: "{ changed }: rows the filter matched, 0 if somebody got there first"
  */
 router.post('/data/:resource', insertRow);
 router.put('/data/:resource', upsertRow);

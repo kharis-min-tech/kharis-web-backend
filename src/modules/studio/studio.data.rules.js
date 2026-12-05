@@ -1,6 +1,8 @@
 import { badRequest, notfound } from '../../shared/errors/errors.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Date.prototype.toISOString, which is what the studio stores.
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 const MAX_LIMIT = 1000;
 const MAX_IN = 500;
 
@@ -71,12 +73,23 @@ export const RESOURCES = {
     orders: ['date'],
     conflicts: ['date'],
   },
+  /*
+   * One row per thing, and `value` is the whole thing. Site contents is a
+   * single JSON document per website, so two editors saving at once would
+   * overwrite each other's pages wholesale -- not just the page they were both
+   * looking at.
+   *
+   * `update` plus the `updatedAt` filter is how that is avoided: the caller
+   * says which version it read, the filter matches on the timestamp inside the
+   * stored document, and the write lands only if nobody has saved since. One
+   * atomic UPDATE, so there is no read-then-write gap to lose a page in.
+   */
   app_config: {
     table: 'app_config',
     key: 'key',
-    ops: ['list', 'count', 'upsert'],
+    ops: ['list', 'count', 'upsert', 'update'],
     columns: ['key', 'value'],
-    filters: ['key'],
+    filters: ['key', 'updatedAt'],
     orders: [],
   },
   featured_videos: {
@@ -155,7 +168,8 @@ function isScalar(value) {
 
 /**
  * Turns { column: value } into filters. A value can be a string, number or boolean
- * (equals), null (is null) or an array (in). `branch` on media matches branch_id or owner_id.
+ * (equals), null (is null) or an array (in). `branch` on media matches branch_id or owner_id,
+ * and `updatedAt` on app_config matches the timestamp inside the stored JSON.
  */
 export function parseWhere(resource, where, { required = false } = {}) {
   if (where == null) where = {};
@@ -165,6 +179,12 @@ export function parseWhere(resource, where, { required = false } = {}) {
     if (column === 'branch') {
       if (typeof value !== 'string' || !UUID.test(value)) throw badRequest('branch must be a branch id');
       return { column, op: 'branch', value };
+    }
+    if (column === 'updatedAt') {
+      if (typeof value !== 'string' || !ISO_TIMESTAMP.test(value)) {
+        throw badRequest('updatedAt must be an ISO timestamp');
+      }
+      return { column, op: 'jsonUpdatedAt', value };
     }
     if (value === null) return { column, op: 'is', value: null };
     if (Array.isArray(value)) {
@@ -253,6 +273,9 @@ export function applyWhere(query, filters) {
     else if (filter.op === 'branch') {
       next = next.or(`branch_id.eq.${filter.value},owner_id.eq.${filter.value}`);
     }
+    // ->> reads the key out of the stored JSON as text. The value is checked
+    // against ISO_TIMESTAMP first, so nothing here can carry a filter payload.
+    else if (filter.op === 'jsonUpdatedAt') next = next.eq('value->>updatedAt', filter.value);
   }
   return next;
 }
