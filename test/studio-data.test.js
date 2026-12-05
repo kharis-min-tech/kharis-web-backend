@@ -18,6 +18,8 @@ const BRANCH = '3f1c2a7e-8b4d-4c1e-9a2b-1d2e3f4a5b6c';
 test('only listed studio tables and operations are allowed', () => {
   assert.equal(resourceFor('events', 'upsert').table, 'events');
   assert.equal(resourceFor('app_config').key, 'key');
+  assert.equal(resourceFor('app_config', 'update').key, 'key');
+  assert.throws(() => resourceFor('app_config', 'delete'), /can't delete/);
   assert.throws(() => resourceFor('studio_users'), /Unknown studio resource/);
   assert.throws(() => resourceFor('toString'), /Unknown studio resource/);
   // Removed: the studio has no newsletter page, and `authenticated` has no DML
@@ -44,6 +46,42 @@ test('filters become eq, in, is null and the media branch match', () => {
   assert.throws(() => parseWhere(media, { url: { nested: true } }), /Can't filter/);
   assert.throws(() => parseWhere(media, { owner_id: { nested: true } }), /must be text/);
   assert.throws(() => parseWhere(media, {}, { required: true }), /at least one filter/);
+});
+
+test('site contents can be saved conditionally on the version that was read', () => {
+  const config = resourceFor('app_config', 'update');
+  const stamp = '2026-12-05T04:00:00.000Z';
+  assert.deepEqual(parseWhere(config, { key: 'site_contents_kp2', updatedAt: stamp }), [
+    { column: 'key', op: 'eq', value: 'site_contents_kp2' },
+    { column: 'updatedAt', op: 'jsonUpdatedAt', value: stamp },
+  ]);
+  // Fractional seconds are optional; anything that is not a timestamp is refused,
+  // so the value cannot smuggle a filter of its own into the ->> comparison.
+  assert.doesNotThrow(() => parseWhere(config, { updatedAt: '2026-12-05T04:00:00Z' }));
+  for (const bad of ['', 'now()', '2026-12-05', 'eq.x', 7, null, {}]) {
+    assert.throws(() => parseWhere(config, { updatedAt: bad }), /ISO timestamp/);
+  }
+  // Only app_config declares it.
+  assert.throws(() => parseWhere(resourceFor('events'), { updatedAt: stamp }), /Can't filter/);
+});
+
+test('the updatedAt filter reads the timestamp out of the stored JSON', () => {
+  const calls = [];
+  const query = new Proxy({}, {
+    get: (_target, method) => (...args) => {
+      calls.push([method, ...args]);
+      return query;
+    },
+  });
+  const stamp = '2026-12-05T04:00:00.000Z';
+  applyWhere(query, parseWhere(resourceFor('app_config'), {
+    key: 'site_contents_kharis',
+    updatedAt: stamp,
+  }));
+  assert.deepEqual(calls, [
+    ['eq', 'key', 'site_contents_kharis'],
+    ['eq', 'value->>updatedAt', stamp],
+  ]);
 });
 
 test('applyWhere maps each filter onto the Supabase query', () => {

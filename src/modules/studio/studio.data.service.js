@@ -96,12 +96,23 @@ export const studioDataService = {
     return null;
   },
 
+  /**
+   * Returns { changed }, the number of rows the filter actually matched.
+   *
+   * A caller doing a compare-and-set -- site contents, via the `updatedAt`
+   * filter on app_config -- needs to tell "saved" from "somebody got there
+   * first", and both are a successful UPDATE of zero or one row. Row Level
+   * Security can also narrow a filter to nothing, which reads the same way
+   * here and should: either way the caller did not write what it meant to.
+   */
   async updateWhere(db, name, where, patch) {
     const resource = resourceFor(name, 'update');
     const filters = parseWhere(resource, where, { required: true });
     const values = parseRow(resource, patch);
-    await run(applyWhere(db.from(resource.table).update(values), filters));
-    return null;
+    const { data } = await run(
+      applyWhere(db.from(resource.table).update(values), filters).select(resource.key),
+    );
+    return { changed: data?.length ?? 0 };
   },
 
   async remove(db, name, key) {
