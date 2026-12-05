@@ -20,7 +20,10 @@ test('only listed studio tables and operations are allowed', () => {
   assert.equal(resourceFor('app_config').key, 'key');
   assert.throws(() => resourceFor('studio_users'), /Unknown studio resource/);
   assert.throws(() => resourceFor('toString'), /Unknown studio resource/);
-  assert.throws(() => resourceFor('newsletter_subscribers', 'upsert'), /can't upsert/);
+  // Removed: the studio has no newsletter page, and `authenticated` has no DML
+  // grant on the table, so the allowlist entry could only ever have failed.
+  assert.throws(() => resourceFor('newsletter_subscribers'), /Unknown studio resource/);
+  assert.throws(() => resourceFor('contact_messages', 'upsert'), /can't upsert/);
   assert.throws(() => resourceFor('branches', 'delete'), /can't delete/);
 });
 

@@ -10,7 +10,7 @@ function bearer(req) {
 
 /**
  * Checks a Content Studio (Supabase Auth) access token and attaches
- *   req.studio = { id, email, role, branchIds }
+ *   req.studio = { id, email, role, branchIds, workspaces }
  * Studio accounts are separate from the app's users table and its JWTs.
  */
 export const requireStudioUser = async (req, res, next) => {
@@ -28,6 +28,7 @@ export const requireStudioUser = async (req, res, next) => {
       email: user.email ?? access.email ?? '',
       role: access.role,
       branchIds: access.branchIds,
+      workspaces: access.workspaces,
     };
     req.studioToken = token;
     next();
@@ -40,12 +41,18 @@ export const requireStudioUser = async (req, res, next) => {
 export const requireSuperAdmin = (req, res, next) =>
   next(req.studio?.role === 'super_admin' ? undefined : forbidden('Only super admins can do this'));
 
+const EDITOR_ROLES = ['branch_admin', 'workspace_admin', 'super_admin'];
+
 /**
- * Use after requireStudioUser. Branch and super admins only. Attaches req.db, a Supabase
- * client acting as the caller, so Row Level Security decides which rows they can touch.
+ * Use after requireStudioUser. Any role but 'none'. Attaches req.db, a Supabase client
+ * acting as the caller, so Row Level Security decides which rows they can touch.
+ *
+ * This is a gate on "has been granted something", not on what. Every question about
+ * which rows an account may read or write is answered by RLS, because the studio
+ * browser holds the publishable key and can reach PostgREST without this API.
  */
 export const requireStudioEditor = (req, res, next) => {
-  if (req.studio?.role !== 'branch_admin' && req.studio?.role !== 'super_admin') {
+  if (!EDITOR_ROLES.includes(req.studio?.role)) {
     return next(forbidden('Your account is waiting for access.'));
   }
   const db = supabaseAs(req.studioToken);
