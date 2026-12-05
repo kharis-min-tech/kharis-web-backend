@@ -43,7 +43,7 @@ router.use(requireStudioUser);
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: "{ id, email, role, branchIds }"
+ *         description: "{ id, email, role, branchIds, workspaces }"
  *       401:
  *         description: Missing or expired token
  */
@@ -60,7 +60,7 @@ router.get('/me', getMe);
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: "[{ id, email, role, branchIds, createdAt, lastSignInAt }]"
+ *         description: "[{ id, email, role, branchIds, workspaces, createdAt, lastSignInAt }]"
  *       403:
  *         description: Super admins only
  *   post:
@@ -81,9 +81,15 @@ router.get('/me', getMe);
  *                 type: string
  *               role:
  *                 type: string
- *                 enum: [none, branch_admin, super_admin]
+ *                 enum: [none, branch_admin, workspace_admin, super_admin]
  *               branchIds:
  *                 type: array
+ *                 description: Required for branch_admin; ignored for other roles.
+ *                 items:
+ *                   type: string
+ *               workspaces:
+ *                 type: array
+ *                 description: Required for workspace_admin; one or more of app, kharis, kp2.
  *                 items:
  *                   type: string
  *     responses:
@@ -121,8 +127,12 @@ router.post('/users', requireSuperAdmin, validate(inviteSchema), inviteUser);
  *             properties:
  *               role:
  *                 type: string
- *                 enum: [none, branch_admin, super_admin]
+ *                 enum: [none, branch_admin, workspace_admin, super_admin]
  *               branchIds:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               workspaces:
  *                 type: array
  *                 items:
  *                   type: string

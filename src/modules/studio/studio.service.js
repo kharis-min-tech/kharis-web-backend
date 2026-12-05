@@ -21,7 +21,13 @@ async function loadAccount(userId) {
 
 export const studioService = {
   async me(studio) {
-    return { id: studio.id, email: studio.email, role: studio.role, branchIds: studio.branchIds };
+    return {
+      id: studio.id,
+      email: studio.email,
+      role: studio.role,
+      branchIds: studio.branchIds,
+      workspaces: studio.workspaces,
+    };
   },
 
   async listUsers() {
@@ -41,7 +47,7 @@ export const studioService = {
     }
     const plan = planAccessChange({
       actorId: actor.id,
-      target: { id: null, role: 'none', branchIds: [] },
+      target: { id: null, role: 'none', branchIds: [], workspaces: [] },
       change: { role, branchIds },
       superAdminCount: Infinity,
     });

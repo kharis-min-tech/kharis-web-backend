@@ -1,5 +1,10 @@
 import { supabase } from '../../config/supabase.js';
-import { BRANCHES, STUDIO_BRANCH_ACCESS, STUDIO_USERS } from '../../shared/utils/table.js';
+import {
+  BRANCHES,
+  STUDIO_BRANCH_ACCESS,
+  STUDIO_USERS,
+  STUDIO_WORKSPACE_ACCESS,
+} from '../../shared/utils/table.js';
 
 const AUTH_PAGE_SIZE = 1000;
 
@@ -16,26 +21,38 @@ export const studioRepository = {
   },
 
   async findAccess(userId) {
-    const [row, access] = await Promise.all([
+    const [row, branches, workspaces] = await Promise.all([
       supabase.from(STUDIO_USERS).select('user_id, email, role').eq('user_id', userId).maybeSingle(),
       supabase.from(STUDIO_BRANCH_ACCESS).select('branch_id').eq('user_id', userId),
+      supabase.from(STUDIO_WORKSPACE_ACCESS).select('workspace').eq('user_id', userId),
     ]);
     const user = unwrap(row);
-    const branchIds = unwrap(access).map((item) => String(item.branch_id));
-    return { email: user?.email ?? null, role: user?.role ?? 'none', branchIds };
+    return {
+      email: user?.email ?? null,
+      role: user?.role ?? 'none',
+      branchIds: unwrap(branches).map((item) => String(item.branch_id)),
+      workspaces: unwrap(workspaces).map((item) => String(item.workspace)),
+    };
   },
 
-  /** Every studio row, keyed by user id, with its branch ids. */
+  /** Every studio row, keyed by user id, with its branch ids and workspaces. */
   async listAccess() {
-    const [users, access] = await Promise.all([
+    const [users, branches, workspaces] = await Promise.all([
       supabase.from(STUDIO_USERS).select('user_id, email, role').then(unwrap),
       supabase.from(STUDIO_BRANCH_ACCESS).select('user_id, branch_id').then(unwrap),
+      supabase.from(STUDIO_WORKSPACE_ACCESS).select('user_id, workspace').then(unwrap),
     ]);
     const byUser = new Map(
-      users.map((row) => [row.user_id, { email: row.email, role: row.role, branchIds: [] }]),
+      users.map((row) => [
+        row.user_id,
+        { email: row.email, role: row.role, branchIds: [], workspaces: [] },
+      ]),
     );
-    for (const row of access) {
+    for (const row of branches) {
       byUser.get(row.user_id)?.branchIds.push(String(row.branch_id));
+    }
+    for (const row of workspaces) {
+      byUser.get(row.user_id)?.workspaces.push(String(row.workspace));
     }
     return byUser;
   },
@@ -103,18 +120,28 @@ export const studioRepository = {
     if (error) throw error;
   },
 
-  async saveAccess(userId, email, { role, branchIds }) {
+  async saveAccess(userId, email, { role, branchIds, workspaces }) {
     unwrap(
       await supabase
         .from(STUDIO_USERS)
         .upsert({ user_id: userId, email, role }, { onConflict: 'user_id' }),
     );
+    // Replace rather than merge: planAccessChange already cleared whatever the
+    // new role does not reach, so a demotion must leave nothing behind.
     unwrap(await supabase.from(STUDIO_BRANCH_ACCESS).delete().eq('user_id', userId));
     if (branchIds.length) {
       unwrap(
         await supabase
           .from(STUDIO_BRANCH_ACCESS)
           .insert(branchIds.map((branchId) => ({ user_id: userId, branch_id: branchId }))),
+      );
+    }
+    unwrap(await supabase.from(STUDIO_WORKSPACE_ACCESS).delete().eq('user_id', userId));
+    if (workspaces?.length) {
+      unwrap(
+        await supabase
+          .from(STUDIO_WORKSPACE_ACCESS)
+          .insert(workspaces.map((workspace) => ({ user_id: userId, workspace }))),
       );
     }
   },

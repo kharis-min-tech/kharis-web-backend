@@ -25,8 +25,8 @@ router.use(requireStudioEditor);
  *     summary: List Content Studio rows
  *     description: |
  *       Resources: events, sermons, news, testimonies, visitors, daily_entries, daily_messages,
- *       app_config, featured_videos, contact_messages, newsletter_subscribers, branches, venues,
- *       services, media. Runs with the caller's Supabase token, so Row Level Security applies.
+ *       app_config, featured_videos, contact_messages, branches, venues, services, media.
+ *       Runs with the caller's Supabase token, so Row Level Security applies.
  *     tags:
  *       - Studio data
  *     security:

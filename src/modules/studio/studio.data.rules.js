@@ -93,13 +93,6 @@ export const RESOURCES = {
     filters: ['id', 'workspace', 'status'],
     orders: ['created_at'],
   },
-  newsletter_subscribers: {
-    table: 'newsletter_subscribers',
-    ops: ['list', 'count', 'delete'],
-    columns: [],
-    filters: ['id', 'source'],
-    orders: ['created_at'],
-  },
   branches: {
     table: 'branches',
     ops: ['list', 'count', 'insert', 'update'],
