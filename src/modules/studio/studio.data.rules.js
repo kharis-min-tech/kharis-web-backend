@@ -101,9 +101,11 @@ export const RESOURCES = {
       'pastor_name', 'pastor_role', 'pastor_image_url', 'pastor_bio', 'contact_email',
       'contact_phone', 'instagram', 'giving_link', 'sort_order', 'is_active', 'workspace',
     ],
-    filters: ['id', 'slug'],
+    // workspace: so the studio can count a website's branches, and scope a
+    // branch picker to the website the editor actually runs.
+    filters: ['id', 'slug', 'workspace'],
     orders: ['sort_order', 'name'],
-    views: { full: '*, venues(*), services(*)', options: 'id, name, is_active' },
+    views: { full: '*, venues(*), services(*)', options: 'id, name, is_active, workspace' },
   },
   venues: {
     table: 'venues',

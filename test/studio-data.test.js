@@ -85,7 +85,12 @@ test('order, limit, view and storage paths are checked', () => {
   assert.equal(parseLimit(undefined), 1000);
   assert.equal(parseLimit(5000), 1000);
   assert.throws(() => parseLimit(0), /whole number/);
-  assert.equal(parseView(branches, 'options'), 'id, name, is_active');
+  // The picker needs the workspace: a website admin may only choose a branch
+  // of the website they run, and the studio can't tell without it.
+  assert.equal(parseView(branches, 'options'), 'id, name, is_active, workspace');
+  assert.deepEqual(parseWhere(branches, { workspace: 'kp2' }), [
+    { column: 'workspace', op: 'eq', value: 'kp2' },
+  ]);
   assert.equal(parseView(resourceFor('events')), '*');
   assert.throws(() => parseView(branches, '*, studio_users(*)'), /Unknown branches view/);
   assert.deepEqual(parseStoragePaths(['branches/a.jpg']), ['branches/a.jpg']);
