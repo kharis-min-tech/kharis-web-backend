@@ -192,7 +192,9 @@ router.post('/data/:resource/delete', deleteRows);
  *                 description: |
  *                   On app_config, `updatedAt` matches the timestamp inside the stored
  *                   JSON, for a compare-and-set: pass the value you read and the write
- *                   lands only if nobody has saved since.
+ *                   lands only if nobody has saved since. On events, news, testimonies,
+ *                   visitors, daily_entries, daily_messages and branches, `updated_at`
+ *                   does the same against the row's own version column.
  *               patch:
  *                 type: object
  *     responses:

@@ -3,6 +3,10 @@ import { badRequest, notfound } from '../../shared/errors/errors.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Date.prototype.toISOString, which is what the studio stores.
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+// A timestamptz as PostgREST hands it back, which is what a versioned row's
+// `updated_at` is compared against. Postgres parses the string, so the exact
+// spelling of the offset does not have to match what was read.
+const ROW_VERSION = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:?\d{2})?)?$/;
 const MAX_LIMIT = 1000;
 const MAX_IN = 500;
 
@@ -11,10 +15,15 @@ const MAX_IN = 500;
  * and sort by. Row Level Security still decides which rows each account can touch.
  *   ops: list, count, insert, upsert, update, delete
  *   key: primary key used by /:resource/:id (default id)
+ *   versioned: the row carries `updated_at`, so the studio can save it
+ *     conditionally on the value it read and be refused rather than
+ *     overwrite someone. Adds `updated_at` to the filters; never a column,
+ *     since a database trigger is what sets it.
  */
 export const RESOURCES = {
   events: {
     table: 'events',
+    versioned: true,
     ops: ['list', 'count', 'upsert', 'update', 'delete'],
     columns: [
       'id', 'title', 'description', 'location', 'branch_id', 'branch_name', 'start_time',
@@ -36,6 +45,7 @@ export const RESOURCES = {
   },
   news: {
     table: 'news',
+    versioned: true,
     ops: ['list', 'count', 'upsert', 'update', 'delete'],
     columns: ['id', 'workspace', 'title', 'body', 'image', 'published'],
     filters: ['id', 'workspace'],
@@ -43,6 +53,7 @@ export const RESOURCES = {
   },
   testimonies: {
     table: 'testimonies',
+    versioned: true,
     ops: ['list', 'count', 'upsert', 'update', 'delete'],
     columns: [
       'id', 'name', 'branch_name', 'category', 'short_description', 'description', 'image_url',
@@ -53,6 +64,7 @@ export const RESOURCES = {
   },
   visitors: {
     table: 'visitors',
+    versioned: true,
     ops: ['list', 'count', 'upsert', 'update', 'delete'],
     columns: ['id', 'name', 'email', 'phone', 'branch_name', 'message'],
     filters: ['id'],
@@ -60,6 +72,7 @@ export const RESOURCES = {
   },
   daily_entries: {
     table: 'daily_entries',
+    versioned: true,
     ops: ['list', 'count', 'upsert', 'update', 'delete'],
     columns: ['id', 'workspace', 'kind', 'date', 'title', 'body', 'reference'],
     filters: ['id', 'workspace', 'kind'],
@@ -67,6 +80,7 @@ export const RESOURCES = {
   },
   daily_messages: {
     table: 'daily_messages',
+    versioned: true,
     ops: ['list', 'count', 'upsert', 'update', 'delete'],
     columns: ['id', 'date', 'day', 'workspace', 'sermon_id', 'sermon_title', 'note'],
     filters: ['id'],
@@ -108,6 +122,7 @@ export const RESOURCES = {
   },
   branches: {
     table: 'branches',
+    versioned: true,
     ops: ['list', 'count', 'insert', 'update'],
     columns: [
       'name', 'slug', 'subtitle', 'short_description', 'description', 'hero_image_url',
@@ -155,7 +170,9 @@ export function resourceFor(name, op) {
   const resource = Object.hasOwn(RESOURCES, name) ? RESOURCES[name] : null;
   if (!resource) throw notfound('Unknown studio resource');
   if (op && !resource.ops.includes(op)) throw badRequest(`Studio can't ${op} ${name}`);
-  return { name, key: 'id', views: {}, conflicts: [], ...resource };
+  const merged = { name, key: 'id', views: {}, conflicts: [], versioned: false, ...resource };
+  if (merged.versioned) merged.filters = [...merged.filters, 'updated_at'];
+  return merged;
 }
 
 function isPlainObject(value) {
@@ -179,6 +196,12 @@ export function parseWhere(resource, where, { required = false } = {}) {
     if (column === 'branch') {
       if (typeof value !== 'string' || !UUID.test(value)) throw badRequest('branch must be a branch id');
       return { column, op: 'branch', value };
+    }
+    if (column === 'updated_at') {
+      if (typeof value !== 'string' || !ROW_VERSION.test(value)) {
+        throw badRequest('updated_at must be a timestamp');
+      }
+      return { column, op: 'eq', value };
     }
     if (column === 'updatedAt') {
       if (typeof value !== 'string' || !ISO_TIMESTAMP.test(value)) {
