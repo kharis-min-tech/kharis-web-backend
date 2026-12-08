@@ -149,3 +149,66 @@ test('site media types are limited to public ones', () => {
   assert.deepEqual(mediaTypes(undefined), ['branch-gallery', 'branch-video', 'department-video']);
   assert.throws(() => mediaTypes('branch-venue'), /ownerType/);
 });
+
+test('a versioned row can be filtered by the updated_at the caller read', () => {
+  const events = resourceFor('events', 'update');
+  assert.deepEqual(parseWhere(events, { updated_at: '2026-12-08T01:02:03.123456+00:00' }), [
+    { column: 'updated_at', op: 'eq', value: '2026-12-08T01:02:03.123456+00:00' },
+  ]);
+  // However PostgREST spelled it. Postgres parses the string, so the offset
+  // and the fraction do not have to come back in the same shape.
+  for (const value of [
+    '2026-12-08T01:02:03Z',
+    '2026-12-08T01:02:03.1Z',
+    '2026-12-08 01:02:03.123456+00',
+    '2026-12-08T01:02:03+01:00',
+  ]) {
+    assert.deepEqual(parseWhere(events, { updated_at: value }), [
+      { column: 'updated_at', op: 'eq', value },
+    ]);
+  }
+});
+
+test('updated_at has to be a timestamp, and only versioned rows have one', () => {
+  const events = resourceFor('events', 'update');
+  assert.throws(() => parseWhere(events, { updated_at: 'now()' }), /must be a timestamp/);
+  assert.throws(() => parseWhere(events, { updated_at: '' }), /must be a timestamp/);
+  assert.throws(() => parseWhere(events, { updated_at: 1 }), /must be a timestamp/);
+  // Not every table carries the column, and filtering by one that is not there
+  // is a 500 from Postgres rather than a refusal, so it is refused here.
+  assert.throws(
+    () => parseWhere(resourceFor('media'), { updated_at: '2026-12-08T01:02:03Z' }),
+    /Can't filter media by updated_at/,
+  );
+  assert.throws(
+    () => parseWhere(resourceFor('contact_messages'), { updated_at: '2026-12-08T01:02:03Z' }),
+    /Can't filter contact_messages by updated_at/,
+  );
+});
+
+test('updated_at is a version to read back, never a field the studio writes', () => {
+  for (const name of [
+    'events', 'news', 'testimonies', 'visitors', 'daily_entries', 'daily_messages', 'branches',
+  ]) {
+    const resource = resourceFor(name, 'update');
+    assert.ok(resource.filters.includes('updated_at'), `${name} should be filterable by version`);
+    assert.throws(
+      () => parseRow(resource, { updated_at: '2026-12-08T01:02:03Z' }),
+      /Unknown .* field: updated_at/,
+      `${name} must not let the caller set its own version`,
+    );
+  }
+});
+
+test('a version filter becomes a plain equality on the update', () => {
+  const calls = [];
+  const query = { eq: (column, value) => (calls.push([column, value]), query) };
+  applyWhere(query, parseWhere(resourceFor('events', 'update'), {
+    id: '3f1c2a7e-8b4d-4c1e-9a2b-1d2e3f4a5b6c',
+    updated_at: '2026-12-08T01:02:03.123456+00:00',
+  }));
+  assert.deepEqual(calls, [
+    ['id', '3f1c2a7e-8b4d-4c1e-9a2b-1d2e3f4a5b6c'],
+    ['updated_at', '2026-12-08T01:02:03.123456+00:00'],
+  ]);
+});
