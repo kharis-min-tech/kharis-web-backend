@@ -1,19 +1,40 @@
-name: test
+name: deploy
 
-# Runs the tests on every push and pull request. Deploys are done by Cloudflare
-# Workers Builds, which is connected to this repository and deploys main.
+# Ships the Worker to Cloudflare on merge to main.
+#
+# Nothing used to do this. test.yml claimed Workers Builds was connected and
+# deploying main; the Worker's deployment history says otherwise, every entry
+# being a CLI deploy or a secret change. So merging a backend PR did nothing
+# until somebody remembered to run `wrangler deploy`, while both website apps
+# in the other repository deployed themselves. That asymmetry is what left the
+# API three days behind the studio that talks to it.
+#
+# Tests are not re-run here. test.yml runs them on the pull request, and with
+# branch protection requiring that check, what reaches main has already passed.
 on:
   push:
     branches: [main]
-  pull_request:
+  # For deploying a main that is already green, after fixing a token or when a
+  # deploy failed for reasons that have nothing to do with the commit.
   workflow_dispatch:
 
+# Least-privilege GITHUB_TOKEN: checkout only. Cloudflare is authenticated with
+# CLOUDFLARE_API_TOKEN instead.
 permissions:
   contents: read
 
+# One deploy at a time, and never cancel one halfway: a cancelled upload can
+# leave the Worker on the older version with the run reported as finished.
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false
+
 jobs:
-  test:
+  deploy:
     runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: a94432b07dae8050b83efdec72a492a3
     steps:
       - uses: actions/checkout@v4
 
@@ -25,5 +46,43 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Test
-        run: npm test
+      - name: Check deploy config
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?set the CLOUDFLARE_API_TOKEN repo secret}"
+
+      # Runtime secrets (SUPABASE_SECRET_KEY and the rest) live on the Worker
+      # and are not touched by a deploy. wrangler.jsonc carries only `vars`,
+      # which are public.
+      - name: Deploy to Cloudflare
+        run: npm run deploy
+
+      # A green `wrangler deploy` means the Worker uploaded, not that it runs.
+      # /v1/site/contents is public, needs no token, and reads through to
+      # Supabase, so it exercises routing, the handler and the database in one
+      # request. A 5xx or an unreachable origin fails the job.
+      - name: Smoke test (post-deploy health check)
+        run: |
+          URL="https://kharis-web-backend.itadmin-a94.workers.dev/v1/site/contents?workspace=kharis"
+          echo "Health-checking the public contents endpoint"
+          code=000
+          for i in $(seq 1 6); do
+            code=$(curl -s -o body.out -w '%{http_code}' --max-time 25 "$URL" || echo 000)
+            echo "attempt $i: HTTP $code"
+            case "$code" in
+              5*|000) sleep 10 ;;   # erroring or unreachable: wait, retry
+              *) break ;;
+            esac
+          done
+          case "$code" in
+            5*|000)
+              echo "::error::the API never returned a non-5xx status (last: $code)"
+              head -c 2000 body.out || true; exit 1 ;;
+          esac
+          if grep -qiE 'Worker threw exception|Error 1101' body.out; then
+            echo "::error::HTTP $code, but the body is a runtime-error page"
+            head -c 2000 body.out; exit 1
+          fi
+          case "$code" in
+            2*) echo "OK: the API is live (HTTP $code)" ;;
+            *) echo "::warning::HTTP $code — the Worker ran but did not serve contents; check routing" ;;
+          esac

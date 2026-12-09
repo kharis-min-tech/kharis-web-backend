@@ -1,0 +1,33 @@
+name: test
+
+# Runs the tests on every push and pull request. Deploying is deploy.yml's job
+# now; this file used to claim Cloudflare Workers Builds did it, which was not
+# true of the project: every deployment in its history came from somebody
+# running `wrangler deploy` by hand. Three days of merged work sat undeployed
+# in December and the first anyone knew was an editor being told the studio
+# could not update app_config.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
